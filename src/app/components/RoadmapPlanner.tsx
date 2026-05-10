@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { Plus, X, GripVertical, Cloud, CloudOff, Loader2 } from 'lucide-react';
+import { Plus, X, GripVertical, Cloud, CloudOff, Loader2, Download } from 'lucide-react';
 import { useAuth0 } from '@auth0/auth0-react';
 import { useAuthFetch } from '../auth/useAuthFetch';
+import { downloadRoadmapPdf } from '../utils/downloadRoadmapPdf';
 
 interface Course {
   id: string;
@@ -213,7 +214,16 @@ export function RoadmapPlanner() {
             ASSIST articulated courses and CalGETC requirements.
           </p>
         </div>
-        <SaveIndicator status={saveStatus} signedIn={isAuthenticated} />
+        <div className="flex items-center gap-3 flex-shrink-0">
+          <SaveIndicator status={saveStatus} signedIn={isAuthenticated} />
+          <button
+            onClick={() => downloadRoadmapPdf(semesters)}
+            className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors text-sm"
+          >
+            <Download className="w-4 h-4" />
+            Download PDF
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
