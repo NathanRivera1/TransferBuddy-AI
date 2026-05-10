@@ -5,8 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "vite build",
-    "dev": "npx tsx src/server.ts",
-    "start": "tsx src/server.ts"
+    "dev": "npx tsx src/server.ts"
   },
   "dependencies": {
     "@emotion/react": "11.14.0",
