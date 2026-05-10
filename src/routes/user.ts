@@ -1,11 +1,8 @@
 import { Router, Request, Response } from "express";
 import type { StudentProfile, Semester } from "../types/index.js";
+import { getProfile, setProfile, getRoadmap, setRoadmap } from "../server/store.js";
 
 const router = Router();
-
-// In-memory store (replace with a real DB — e.g. PostgreSQL/MongoDB)
-const profiles = new Map<string, StudentProfile>();
-const roadmaps = new Map<string, Semester[]>();
 
 function getUserId(req: Request): string {
   // Auth0 JWT middleware attaches the decoded token to req.auth
@@ -16,9 +13,9 @@ function getUserId(req: Request): string {
 // ─── Profile ─────────────────────────────────────────────────────────────────
 
 // GET /api/user/profile
-router.get("/profile", (req: Request, res: Response) => {
+router.get("/profile", async (req: Request, res: Response) => {
   const userId = getUserId(req);
-  const profile = profiles.get(userId);
+  const profile = await getProfile(userId);
   if (!profile) {
     res.status(404).json({ error: "Profile not found" });
     return;
@@ -27,28 +24,28 @@ router.get("/profile", (req: Request, res: Response) => {
 });
 
 // POST /api/user/profile — create or update profile
-router.post("/profile", (req: Request, res: Response) => {
+router.post("/profile", async (req: Request, res: Response) => {
   const userId = getUserId(req);
   const profile: StudentProfile = req.body;
-  profiles.set(userId, profile);
+  await setProfile(userId, profile);
   res.json({ success: true, profile });
 });
 
 // ─── Roadmap ─────────────────────────────────────────────────────────────────
 
 // GET /api/user/roadmap
-router.get("/roadmap", (req: Request, res: Response) => {
+router.get("/roadmap", async (req: Request, res: Response) => {
   const userId = getUserId(req);
-  const roadmap = roadmaps.get(userId) ?? [];
+  const roadmap = await getRoadmap(userId);
   res.json(roadmap);
 });
 
 // POST /api/user/roadmap — save/overwrite roadmap
-router.post("/roadmap", (req: Request, res: Response) => {
+router.post("/roadmap", async (req: Request, res: Response) => {
   const userId = getUserId(req);
   const semesters: Semester[] = req.body;
-  roadmaps.set(userId, semesters);
-  res.json({ success: true, updatedAt: new Date().toISOString() });
+  const updatedAt = await setRoadmap(userId, semesters);
+  res.json({ success: true, updatedAt });
 });
 
 export default router;

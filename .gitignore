@@ -11,6 +11,9 @@ dist/
 dist-ssr/
 *.local
 
+# Persistent JSON user store (created at runtime)
+data/
+
 # Logs
 npm-debug.log*
 yarn-debug.log*
