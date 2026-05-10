@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { X, ChevronRight, ChevronLeft } from 'lucide-react';
-import { useAuth0 } from '@auth0/auth0-react';
-import { useAuthFetch } from '../auth/useAuthFetch';
+import { useAuth } from '../auth/AuthProvider';
+import { useUserData } from '../auth/useUserData';
 
 interface GetStartedProps {
   onClose: () => void;
@@ -56,8 +56,9 @@ const UC_CSU_SCHOOLS = [
 ];
 
 export function GetStarted({ onClose }: GetStartedProps) {
-  const { isAuthenticated } = useAuth0();
-  const authFetch = useAuthFetch();
+  const { user } = useAuth();
+  const { saveProfile } = useUserData();
+  const isSignedIn = Boolean(user);
   const [step, setStep] = useState(1);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -84,23 +85,15 @@ export function GetStarted({ onClose }: GetStartedProps) {
   };
 
   const handleSubmit = async () => {
-    // Persist to backend when user is signed in so they can resume in future sessions.
-    if (isAuthenticated) {
+    // Persist to Supabase when user is signed in so they can resume in future sessions.
+    if (isSignedIn) {
       setSaving(true);
       setSaveError(null);
-      try {
-        const res = await authFetch('/api/user/profile', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(profile),
-        });
-        if (!res.ok) throw new Error(`Save failed: ${res.status}`);
-      } catch (err) {
-        console.error('Failed to save profile', err);
+      const { ok } = await saveProfile(profile);
+      if (!ok) {
         setSaveError('We could not save your profile, but you can still view your plan.');
-      } finally {
-        setSaving(false);
       }
+      setSaving(false);
     } else {
       // Cache locally for unsigned users so a refresh keeps their plan.
       try {

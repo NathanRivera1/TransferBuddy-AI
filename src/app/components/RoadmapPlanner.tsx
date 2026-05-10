@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Plus, X, GripVertical, Cloud, CloudOff, Loader2, Download } from 'lucide-react';
-import { useAuth0 } from '@auth0/auth0-react';
-import { useAuthFetch } from '../auth/useAuthFetch';
+import { useAuth } from '../auth/AuthProvider';
+import { useUserData } from '../auth/useUserData';
 import { downloadRoadmapPdf } from '../utils/downloadRoadmapPdf';
 
 interface Course {
@@ -76,8 +76,9 @@ function SaveIndicator({ status, signedIn }: { status: SaveStatus; signedIn: boo
 }
 
 export function RoadmapPlanner() {
-  const { isAuthenticated, isLoading: authLoading } = useAuth0();
-  const authFetch = useAuthFetch();
+  const { user, loading: authLoading } = useAuth();
+  const { loadRoadmap, saveRoadmap } = useUserData();
+  const isSignedIn = Boolean(user);
 
   const [semesters, setSemesters] = useState<Semester[]>(DEFAULT_SEMESTERS);
   const [showCourseSelector, setShowCourseSelector] = useState<string | null>(null);
@@ -85,7 +86,7 @@ export function RoadmapPlanner() {
   const hasLoadedRef = useRef(false);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Load roadmap from backend (when signed in) or localStorage (otherwise) on mount.
+  // Load roadmap from Supabase (when signed in) or localStorage (otherwise) on mount.
   useEffect(() => {
     if (authLoading) return;
 
@@ -93,12 +94,9 @@ export function RoadmapPlanner() {
     const load = async () => {
       setSaveStatus('loading');
       try {
-        if (isAuthenticated) {
-          const res = await authFetch('/api/user/roadmap');
-          if (!cancelled && res.ok) {
-            const data = (await res.json()) as Semester[];
-            if (Array.isArray(data) && data.length > 0) setSemesters(data);
-          }
+        if (isSignedIn) {
+          const data = await loadRoadmap();
+          if (!cancelled && Array.isArray(data) && data.length > 0) setSemesters(data);
         } else {
           const cached = localStorage.getItem('transferai:roadmap');
           if (!cancelled && cached) {
@@ -111,7 +109,7 @@ export function RoadmapPlanner() {
       } finally {
         if (!cancelled) {
           hasLoadedRef.current = true;
-          setSaveStatus(isAuthenticated ? 'idle' : 'offline');
+          setSaveStatus(isSignedIn ? 'idle' : 'offline');
         }
       }
     };
@@ -119,7 +117,9 @@ export function RoadmapPlanner() {
     return () => {
       cancelled = true;
     };
-  }, [authLoading, isAuthenticated, authFetch]);
+    // loadRoadmap is stable per session; depending only on auth state is enough.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authLoading, isSignedIn]);
 
   // Debounced auto-save whenever semesters change after the initial load.
   useEffect(() => {
@@ -127,19 +127,10 @@ export function RoadmapPlanner() {
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
 
     saveTimerRef.current = setTimeout(async () => {
-      if (isAuthenticated) {
+      if (isSignedIn) {
         setSaveStatus('saving');
-        try {
-          const res = await authFetch('/api/user/roadmap', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(semesters),
-          });
-          setSaveStatus(res.ok ? 'saved' : 'error');
-        } catch (err) {
-          console.error('Failed to save roadmap', err);
-          setSaveStatus('error');
-        }
+        const { ok } = await saveRoadmap(semesters);
+        setSaveStatus(ok ? 'saved' : 'error');
       } else {
         try {
           localStorage.setItem('transferai:roadmap', JSON.stringify(semesters));
@@ -153,7 +144,8 @@ export function RoadmapPlanner() {
     return () => {
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     };
-  }, [semesters, isAuthenticated, authFetch]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [semesters, isSignedIn]);
 
   const addCourseToSemester = (semesterId: string, course: Course) => {
     setSemesters(semesters.map(sem => {
@@ -215,7 +207,7 @@ export function RoadmapPlanner() {
           </p>
         </div>
         <div className="flex items-center gap-3 flex-shrink-0">
-          <SaveIndicator status={saveStatus} signedIn={isAuthenticated} />
+          <SaveIndicator status={saveStatus} signedIn={isSignedIn} />
           <button
             onClick={() => downloadRoadmapPdf(semesters)}
             className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors text-sm"
