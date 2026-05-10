@@ -6,11 +6,11 @@ import * as dotenv from "dotenv";
 import { auth } from "express-oauth2-jwt-bearer";
 
 // Routes
+import { GoogleGenAI } from '@google/genai';
 import schoolsRouter from "./routes/schools.js";
 import coursesRouter from "./routes/courses.js";
 import programsRouter from "./routes/programs.js";
 import userRouter from "./routes/user.js";
-import aiRouter from "./routes/ai.js";
 import adminRouter from "./routes/admin.js";
 
 dotenv.config();
@@ -38,13 +38,37 @@ async function startServer() {
     res.json({ status: "ok", time: new Date().toISOString() });
   });
 
+  const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+
+  app.post("/api/ask-counselor", async (req, res) => {
+    try {
+      const { prompt } = req.body;
+      if (!prompt) {
+        res.status(400).json({ error: "Prompt is required" });
+        return;
+      }
+
+      const response = await ai.models.generateContent({
+        model: "gemini-2.5-flash",
+        contents: prompt,
+        config: {
+          tools: [{ googleSearch: {} }], // Enable Google Grounding
+        },
+      });
+
+      res.json({ text: response.text });
+    } catch (error) {
+      console.error("Gemini API Error:", error);
+      res.status(500).json({ error: "Failed to generate response" });
+    }
+  });
+
   app.use("/api/schools", schoolsRouter);
   app.use("/api/courses", coursesRouter);
   app.use("/api/programs", programsRouter);
 
   // ─── Protected routes (require Auth0 JWT) ───────────────────────────────────
   app.use("/api/user", checkJwt, userRouter);
-  app.use("/api/ai", checkJwt, aiRouter);
   app.use("/api/admin", checkJwt, adminRouter);
 
   // ─── Vite dev server / static production serving ────────────────────────────
