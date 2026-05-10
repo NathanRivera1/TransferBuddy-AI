@@ -8,6 +8,7 @@ interface AuthContextValue {
   user: User | null;
   loading: boolean;
   signInWithGoogle: () => Promise<void>;
+  signInWithEmail: (email: string) => Promise<{ ok: boolean; error?: string }>;
   signOut: () => Promise<void>;
 }
 
@@ -48,13 +49,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (error) console.error('Google sign-in failed', error);
   }, []);
 
+  const signInWithEmail = useCallback(async (email: string) => {
+    const trimmed = email.trim();
+    if (!trimmed) return { ok: false, error: 'Please enter an email address.' };
+    const { error } = await supabase.auth.signInWithOtp({
+      email: trimmed,
+      options: { emailRedirectTo: window.location.origin },
+    });
+    if (error) {
+      console.error('Magic-link sign-in failed', error);
+      return { ok: false, error: error.message };
+    }
+    return { ok: true };
+  }, []);
+
   const signOut = useCallback(async () => {
     await supabase.auth.signOut();
   }, []);
 
   return (
     <AuthContext.Provider
-      value={{ session, user: session?.user ?? null, loading, signInWithGoogle, signOut }}
+      value={{
+        session,
+        user: session?.user ?? null,
+        loading,
+        signInWithGoogle,
+        signInWithEmail,
+        signOut,
+      }}
     >
       {!isSupabaseConfigured && <ConfigBanner />}
       {children}
