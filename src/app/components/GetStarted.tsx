@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { X, ChevronRight, ChevronLeft } from 'lucide-react';
+import { useAuth0 } from '@auth0/auth0-react';
+import { useAuthFetch } from '../auth/useAuthFetch';
 
 interface GetStartedProps {
   onClose: () => void;
@@ -54,7 +56,11 @@ const UC_CSU_SCHOOLS = [
 ];
 
 export function GetStarted({ onClose }: GetStartedProps) {
+  const { isAuthenticated } = useAuth0();
+  const authFetch = useAuthFetch();
   const [step, setStep] = useState(1);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [profile, setProfile] = useState<StudentProfile>({
     isResident: true,
     communityCollege: '',
@@ -77,10 +83,33 @@ export function GetStarted({ onClose }: GetStartedProps) {
     if (step > 1) setStep(step - 1);
   };
 
-  const handleSubmit = () => {
-    // Pass profile data to parent component
+  const handleSubmit = async () => {
+    // Persist to backend when user is signed in so they can resume in future sessions.
+    if (isAuthenticated) {
+      setSaving(true);
+      setSaveError(null);
+      try {
+        const res = await authFetch('/api/user/profile', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(profile),
+        });
+        if (!res.ok) throw new Error(`Save failed: ${res.status}`);
+      } catch (err) {
+        console.error('Failed to save profile', err);
+        setSaveError('We could not save your profile, but you can still view your plan.');
+      } finally {
+        setSaving(false);
+      }
+    } else {
+      // Cache locally for unsigned users so a refresh keeps their plan.
+      try {
+        localStorage.setItem('transferai:profile', JSON.stringify(profile));
+      } catch {
+        /* ignore quota errors */
+      }
+    }
     onClose();
-    // Trigger navigation to results
     window.location.hash = 'results';
   };
 
@@ -400,12 +429,16 @@ export function GetStarted({ onClose }: GetStartedProps) {
               <ChevronRight className="w-5 h-5" />
             </button>
           ) : (
-            <button
-              onClick={handleSubmit}
-              className="bg-blue-600 text-white px-6 py-3 rounded-lg hover:bg-blue-700 transition-colors"
-            >
-              Generate My Plan
-            </button>
+            <div className="flex flex-col items-end gap-1">
+              {saveError && <p className="text-xs text-red-600">{saveError}</p>}
+              <button
+                onClick={handleSubmit}
+                disabled={saving}
+                className="bg-blue-600 text-white px-6 py-3 rounded-lg hover:bg-blue-700 transition-colors disabled:bg-gray-300 disabled:cursor-not-allowed"
+              >
+                {saving ? 'Saving…' : 'Generate My Plan'}
+              </button>
+            </div>
           )}
         </div>
       </div>

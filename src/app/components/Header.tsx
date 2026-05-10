@@ -1,5 +1,6 @@
 import { GraduationCap, Menu, X } from 'lucide-react';
 import { useState } from 'react';
+import { AuthButton } from '../auth/AuthButton';
 
 interface HeaderProps {
   onGetStartedClick: () => void;
@@ -22,6 +23,7 @@ export function Header({ onGetStartedClick }: HeaderProps) {
             <a href="#home" className="text-gray-700 hover:text-blue-600 transition-colors">Home</a>
             <a href="#assistant" className="text-gray-700 hover:text-blue-600 transition-colors">AI Assistant</a>
             <a href="#resources" className="text-gray-700 hover:text-blue-600 transition-colors">Resources</a>
+            <AuthButton />
             <button
               onClick={onGetStartedClick}
               className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition-colors"
@@ -46,6 +48,7 @@ export function Header({ onGetStartedClick }: HeaderProps) {
               <a href="#home" className="text-gray-700 hover:text-blue-600 transition-colors">Home</a>
               <a href="#assistant" className="text-gray-700 hover:text-blue-600 transition-colors">AI Assistant</a>
               <a href="#resources" className="text-gray-700 hover:text-blue-600 transition-colors">Resources</a>
+              <AuthButton variant="mobile" />
               <button
                 onClick={onGetStartedClick}
                 className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition-colors w-full"

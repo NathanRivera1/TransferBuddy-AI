@@ -1,5 +1,7 @@
-import { useState } from 'react';
-import { Plus, X, GripVertical } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Plus, X, GripVertical, Cloud, CloudOff, Loader2 } from 'lucide-react';
+import { useAuth0 } from '@auth0/auth0-react';
+import { useAuthFetch } from '../auth/useAuthFetch';
 
 interface Course {
   id: string;
@@ -29,15 +31,128 @@ const AVAILABLE_COURSES: Course[] = [
   { id: '10', code: 'ART 1A', name: 'Art History', units: 3, category: 'GE', type: 'Regular' },
 ];
 
-export function RoadmapPlanner() {
-  const [semesters, setSemesters] = useState<Semester[]>([
-    { id: '1', name: 'Fall 2026', courses: [] },
-    { id: '2', name: 'Spring 2027', courses: [] },
-    { id: '3', name: 'Fall 2027', courses: [] },
-    { id: '4', name: 'Spring 2028', courses: [] },
-  ]);
+const DEFAULT_SEMESTERS: Semester[] = [
+  { id: '1', name: 'Fall 2026', courses: [] },
+  { id: '2', name: 'Spring 2027', courses: [] },
+  { id: '3', name: 'Fall 2027', courses: [] },
+  { id: '4', name: 'Spring 2028', courses: [] },
+];
 
+type SaveStatus = 'idle' | 'loading' | 'saving' | 'saved' | 'offline' | 'error';
+
+function SaveIndicator({ status, signedIn }: { status: SaveStatus; signedIn: boolean }) {
+  if (status === 'loading')
+    return (
+      <span className="flex items-center gap-1 text-xs text-gray-500">
+        <Loader2 className="w-3 h-3 animate-spin" /> Loading…
+      </span>
+    );
+  if (status === 'saving')
+    return (
+      <span className="flex items-center gap-1 text-xs text-gray-500">
+        <Loader2 className="w-3 h-3 animate-spin" /> Saving…
+      </span>
+    );
+  if (status === 'saved')
+    return (
+      <span className="flex items-center gap-1 text-xs text-green-600">
+        <Cloud className="w-3 h-3" /> Saved to your account
+      </span>
+    );
+  if (status === 'error')
+    return (
+      <span className="flex items-center gap-1 text-xs text-red-600">
+        <CloudOff className="w-3 h-3" /> Save failed
+      </span>
+    );
+  if (!signedIn)
+    return (
+      <span className="flex items-center gap-1 text-xs text-gray-500">
+        <CloudOff className="w-3 h-3" /> Log in to save your plan
+      </span>
+    );
+  return null;
+}
+
+export function RoadmapPlanner() {
+  const { isAuthenticated, isLoading: authLoading } = useAuth0();
+  const authFetch = useAuthFetch();
+
+  const [semesters, setSemesters] = useState<Semester[]>(DEFAULT_SEMESTERS);
   const [showCourseSelector, setShowCourseSelector] = useState<string | null>(null);
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
+  const hasLoadedRef = useRef(false);
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Load roadmap from backend (when signed in) or localStorage (otherwise) on mount.
+  useEffect(() => {
+    if (authLoading) return;
+
+    let cancelled = false;
+    const load = async () => {
+      setSaveStatus('loading');
+      try {
+        if (isAuthenticated) {
+          const res = await authFetch('/api/user/roadmap');
+          if (!cancelled && res.ok) {
+            const data = (await res.json()) as Semester[];
+            if (Array.isArray(data) && data.length > 0) setSemesters(data);
+          }
+        } else {
+          const cached = localStorage.getItem('transferai:roadmap');
+          if (!cancelled && cached) {
+            const parsed = JSON.parse(cached) as Semester[];
+            if (Array.isArray(parsed) && parsed.length > 0) setSemesters(parsed);
+          }
+        }
+      } catch (err) {
+        console.warn('Could not load saved roadmap', err);
+      } finally {
+        if (!cancelled) {
+          hasLoadedRef.current = true;
+          setSaveStatus(isAuthenticated ? 'idle' : 'offline');
+        }
+      }
+    };
+    load();
+    return () => {
+      cancelled = true;
+    };
+  }, [authLoading, isAuthenticated, authFetch]);
+
+  // Debounced auto-save whenever semesters change after the initial load.
+  useEffect(() => {
+    if (!hasLoadedRef.current) return;
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+
+    saveTimerRef.current = setTimeout(async () => {
+      if (isAuthenticated) {
+        setSaveStatus('saving');
+        try {
+          const res = await authFetch('/api/user/roadmap', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(semesters),
+          });
+          setSaveStatus(res.ok ? 'saved' : 'error');
+        } catch (err) {
+          console.error('Failed to save roadmap', err);
+          setSaveStatus('error');
+        }
+      } else {
+        try {
+          localStorage.setItem('transferai:roadmap', JSON.stringify(semesters));
+          setSaveStatus('offline');
+        } catch {
+          setSaveStatus('error');
+        }
+      }
+    }, 600);
+
+    return () => {
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    };
+  }, [semesters, isAuthenticated, authFetch]);
 
   const addCourseToSemester = (semesterId: string, course: Course) => {
     setSemesters(semesters.map(sem => {
@@ -90,12 +205,15 @@ export function RoadmapPlanner() {
 
   return (
     <div className="p-6">
-      <div className="mb-6">
-        <h4 className="text-lg text-gray-900 mb-2">Your Transfer Roadmap</h4>
-        <p className="text-sm text-gray-600">
-          Drag and drop courses to customize your semester-by-semester plan. This roadmap includes
-          ASSIST articulated courses and CalGETC requirements.
-        </p>
+      <div className="mb-6 flex items-start justify-between gap-4">
+        <div>
+          <h4 className="text-lg text-gray-900 mb-2">Your Transfer Roadmap</h4>
+          <p className="text-sm text-gray-600">
+            Drag and drop courses to customize your semester-by-semester plan. This roadmap includes
+            ASSIST articulated courses and CalGETC requirements.
+          </p>
+        </div>
+        <SaveIndicator status={saveStatus} signedIn={isAuthenticated} />
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
