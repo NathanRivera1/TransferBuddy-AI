@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Plus, X, GripVertical, Cloud, CloudOff, Loader2, Download } from 'lucide-react';
+import { Plus, X, GripVertical, Cloud, CloudOff, Loader2, Download, AlertCircle } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
 import { useUserData } from '../auth/useUserData';
 import { downloadRoadmapPdf } from '../utils/downloadRoadmapPdf';
@@ -11,6 +11,8 @@ interface Course {
   units: number;
   category: 'GE' | 'Major Prep' | 'Elective';
   type: 'ASSIST' | 'CalGETC' | 'Regular';
+  /** Course codes that must be completed in an earlier semester. */
+  prerequisites?: string[];
 }
 
 interface Semester {
@@ -21,12 +23,12 @@ interface Semester {
 
 const AVAILABLE_COURSES: Course[] = [
   { id: '1', code: 'ENGL 1A', name: 'English Composition', units: 3, category: 'GE', type: 'CalGETC' },
-  { id: '2', code: 'ENGL 1B', name: 'Critical Thinking', units: 3, category: 'GE', type: 'CalGETC' },
+  { id: '2', code: 'ENGL 1B', name: 'Critical Thinking', units: 3, category: 'GE', type: 'CalGETC', prerequisites: ['ENGL 1A'] },
   { id: '3', code: 'MATH 3A', name: 'Calculus I', units: 5, category: 'Major Prep', type: 'ASSIST' },
-  { id: '4', code: 'MATH 3B', name: 'Calculus II', units: 5, category: 'Major Prep', type: 'ASSIST' },
+  { id: '4', code: 'MATH 3B', name: 'Calculus II', units: 5, category: 'Major Prep', type: 'ASSIST', prerequisites: ['MATH 3A'] },
   { id: '5', code: 'CS 1A', name: 'Intro to Programming', units: 4, category: 'Major Prep', type: 'ASSIST' },
-  { id: '6', code: 'CS 2A', name: 'Data Structures', units: 4, category: 'Major Prep', type: 'ASSIST' },
-  { id: '7', code: 'PHYS 4A', name: 'Physics I', units: 5, category: 'Major Prep', type: 'ASSIST' },
+  { id: '6', code: 'CS 2A', name: 'Data Structures', units: 4, category: 'Major Prep', type: 'ASSIST', prerequisites: ['CS 1A'] },
+  { id: '7', code: 'PHYS 4A', name: 'Physics I', units: 5, category: 'Major Prep', type: 'ASSIST', prerequisites: ['MATH 3A'] },
   { id: '8', code: 'HIST 17A', name: 'US History I', units: 3, category: 'GE', type: 'CalGETC' },
   { id: '9', code: 'PSYCH 1', name: 'Introduction to Psychology', units: 3, category: 'GE', type: 'CalGETC' },
   { id: '10', code: 'ART 1A', name: 'Art History', units: 3, category: 'GE', type: 'Regular' },
@@ -40,6 +42,27 @@ const DEFAULT_SEMESTERS: Semester[] = [
 ];
 
 type SaveStatus = 'idle' | 'loading' | 'saving' | 'saved' | 'offline' | 'error';
+
+/** Set of course codes that already appear anywhere on the roadmap. */
+function getPlacedCourseCodes(semesters: Semester[]): Set<string> {
+  const codes = new Set<string>();
+  for (const sem of semesters) for (const c of sem.courses) codes.add(c.code);
+  return codes;
+}
+
+/** Set of course codes that appear in semesters strictly earlier than `semesterIndex`. */
+function getEarlierCourseCodes(semesters: Semester[], semesterIndex: number): Set<string> {
+  const codes = new Set<string>();
+  for (let i = 0; i < semesterIndex; i++) {
+    for (const c of semesters[i].courses) codes.add(c.code);
+  }
+  return codes;
+}
+
+/** Returns the list of prerequisite codes that are NOT satisfied by `earlier`. */
+function missingPrereqs(course: Course, earlier: Set<string>): string[] {
+  return (course.prerequisites ?? []).filter((p) => !earlier.has(p));
+}
 
 function SaveIndicator({ status, signedIn }: { status: SaveStatus; signedIn: boolean }) {
   if (status === 'loading')
@@ -83,8 +106,12 @@ export function RoadmapPlanner() {
   const [semesters, setSemesters] = useState<Semester[]>(DEFAULT_SEMESTERS);
   const [showCourseSelector, setShowCourseSelector] = useState<string | null>(null);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
+  // Per-semester selector message (e.g. prereq warning) keyed by semester id.
+  const [selectorMessage, setSelectorMessage] = useState<Record<string, string>>({});
   const hasLoadedRef = useRef(false);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const placedCodes = getPlacedCourseCodes(semesters);
 
   // Load roadmap from Supabase (when signed in) or localStorage (otherwise) on mount.
   useEffect(() => {
@@ -148,26 +175,44 @@ export function RoadmapPlanner() {
   }, [semesters, isSignedIn]);
 
   const addCourseToSemester = (semesterId: string, course: Course) => {
-    setSemesters(semesters.map(sem => {
-      if (sem.id === semesterId) {
-        // Check if course already exists
-        if (sem.courses.find(c => c.id === course.id)) {
-          return sem;
-        }
-        return { ...sem, courses: [...sem.courses, course] };
-      }
-      return sem;
-    }));
+    const semesterIndex = semesters.findIndex((s) => s.id === semesterId);
+    if (semesterIndex === -1) return;
+
+    // The course is already on the roadmap somewhere — silently ignore.
+    if (placedCodes.has(course.code)) return;
+
+    // Enforce prerequisites: every prereq must already appear in an earlier semester.
+    const earlier = getEarlierCourseCodes(semesters, semesterIndex);
+    const missing = missingPrereqs(course, earlier);
+    if (missing.length > 0) {
+      const list = missing.join(', ');
+      setSelectorMessage((prev) => ({
+        ...prev,
+        [semesterId]: `${course.code} requires ${list}. Add ${list} to an earlier semester first.`,
+      }));
+      return;
+    }
+
+    setSemesters(
+      semesters.map((sem) =>
+        sem.id === semesterId ? { ...sem, courses: [...sem.courses, course] } : sem,
+      ),
+    );
+    setSelectorMessage((prev) => {
+      const { [semesterId]: _removed, ...rest } = prev;
+      return rest;
+    });
     setShowCourseSelector(null);
   };
 
   const removeCourseFromSemester = (semesterId: string, courseId: string) => {
-    setSemesters(semesters.map(sem => {
-      if (sem.id === semesterId) {
-        return { ...sem, courses: sem.courses.filter(c => c.id !== courseId) };
-      }
-      return sem;
-    }));
+    setSemesters(
+      semesters.map((sem) =>
+        sem.id === semesterId
+          ? { ...sem, courses: sem.courses.filter((c) => c.id !== courseId) }
+          : sem,
+      ),
+    );
   };
 
   const getTotalUnits = (courses: Course[]) => {
@@ -275,41 +320,80 @@ export function RoadmapPlanner() {
               Add Course
             </button>
 
-            {showCourseSelector === semester.id && (
-              <div className="mt-3 p-3 bg-white rounded-lg border border-gray-300 max-h-60 overflow-y-auto">
-                <div className="flex items-center justify-between mb-2">
-                  <div className="text-sm text-gray-700">Select a course:</div>
-                  <button
-                    onClick={() => setShowCourseSelector(null)}
-                    className="text-gray-500 hover:text-gray-700"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-                <div className="space-y-1">
-                  {AVAILABLE_COURSES.map((course) => (
+            {showCourseSelector === semester.id && (() => {
+              const semesterIndex = semesters.findIndex((s) => s.id === semester.id);
+              const earlier = getEarlierCourseCodes(semesters, semesterIndex);
+              const selectable = AVAILABLE_COURSES.filter((c) => !placedCodes.has(c.code));
+              const message = selectorMessage[semester.id];
+              return (
+                <div className="mt-3 p-3 bg-white rounded-lg border border-gray-300 max-h-72 overflow-y-auto">
+                  <div className="flex items-center justify-between mb-2">
+                    <div className="text-sm text-gray-700">Select a course:</div>
                     <button
-                      key={course.id}
-                      onClick={() => addCourseToSemester(semester.id, course)}
-                      className="w-full text-left px-3 py-2 rounded hover:bg-gray-50 transition-colors"
+                      onClick={() => {
+                        setShowCourseSelector(null);
+                        setSelectorMessage((prev) => {
+                          const { [semester.id]: _removed, ...rest } = prev;
+                          return rest;
+                        });
+                      }}
+                      className="text-gray-500 hover:text-gray-700"
                     >
-                      <div className="text-sm text-gray-900">
-                        {course.code} - {course.name}
-                      </div>
-                      <div className="flex items-center gap-2 mt-1">
-                        <span className={`text-xs px-2 py-0.5 rounded ${getCategoryColor(course.category)}`}>
-                          {course.category}
-                        </span>
-                        <span className="text-xs bg-gray-200 text-gray-700 px-2 py-0.5 rounded">
-                          {getTypeLabel(course.type)}
-                        </span>
-                        <span className="text-xs text-gray-600">{course.units} units</span>
-                      </div>
+                      <X className="w-4 h-4" />
                     </button>
-                  ))}
+                  </div>
+
+                  {message && (
+                    <div className="mb-2 flex items-start gap-2 px-3 py-2 bg-red-50 border border-red-200 rounded text-xs text-red-700">
+                      <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                      <span>{message}</span>
+                    </div>
+                  )}
+
+                  {selectable.length === 0 ? (
+                    <div className="text-sm text-gray-500 px-3 py-4 text-center">
+                      All available courses have been added.
+                    </div>
+                  ) : (
+                    <div className="space-y-1">
+                      {selectable.map((course) => {
+                        const missing = missingPrereqs(course, earlier);
+                        const blocked = missing.length > 0;
+                        return (
+                          <button
+                            key={course.id}
+                            onClick={() => addCourseToSemester(semester.id, course)}
+                            className={`w-full text-left px-3 py-2 rounded transition-colors ${
+                              blocked
+                                ? 'bg-gray-50 hover:bg-red-50 cursor-not-allowed opacity-70'
+                                : 'hover:bg-gray-50'
+                            }`}
+                          >
+                            <div className="text-sm text-gray-900">
+                              {course.code} - {course.name}
+                            </div>
+                            <div className="flex items-center gap-2 mt-1 flex-wrap">
+                              <span className={`text-xs px-2 py-0.5 rounded ${getCategoryColor(course.category)}`}>
+                                {course.category}
+                              </span>
+                              <span className="text-xs bg-gray-200 text-gray-700 px-2 py-0.5 rounded">
+                                {getTypeLabel(course.type)}
+                              </span>
+                              <span className="text-xs text-gray-600">{course.units} units</span>
+                              {blocked && (
+                                <span className="text-xs px-2 py-0.5 rounded bg-red-100 text-red-700">
+                                  Requires {missing.join(', ')}
+                                </span>
+                              )}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
-              </div>
-            )}
+              );
+            })()}
           </div>
         ))}
       </div>

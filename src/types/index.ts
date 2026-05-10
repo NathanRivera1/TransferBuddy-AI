@@ -18,6 +18,8 @@ export interface Course {
   units: number;
   category: 'GE' | 'Major Prep' | 'Elective';
   type: 'ASSIST' | 'CalGETC' | 'Regular';
+  /** Course codes that must be completed in an earlier semester. */
+  prerequisites?: string[];
 }
 
 export interface Semester {
