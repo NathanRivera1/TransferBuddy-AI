@@ -1,0 +1,24 @@
+# Render Blueprint — https://render.com/docs/blueprint-spec
+#
+# Connect this repo on Render → "New +" → "Blueprint" → pick this file.
+# After the service is created, set the three secret env vars in the
+# Render dashboard (they're marked sync: false so you fill them once
+# per environment).
+
+services:
+  - type: web
+    name: transferai
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: VITE_SUPABASE_URL
+        sync: false
+      - key: VITE_SUPABASE_ANON_KEY
+        sync: false
