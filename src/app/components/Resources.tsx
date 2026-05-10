@@ -12,28 +12,28 @@ const RESOURCES = [
     icon: BookOpen,
     title: 'Transfer Admission Planner',
     description: 'UC tool to track your progress toward transfer requirements',
-    link: '#',
+    link: 'https://uctap.universityofcalifornia.edu/students/',
     color: 'bg-purple-100 text-purple-600',
   },
   {
     icon: FileText,
     title: 'CSU Application',
     description: 'Apply to any of the 23 CSU campuses',
-    link: '#',
+    link: 'https://www.calstate.edu/apply',
     color: 'bg-green-100 text-green-600',
   },
   {
     icon: FileText,
     title: 'UC Application',
     description: 'Apply to University of California campuses',
-    link: '#',
+    link: 'https://apply.universityofcalifornia.edu/my-application/login',
     color: 'bg-yellow-100 text-yellow-600',
   },
   {
     icon: BookOpen,
-    title: 'IGETC Guide',
-    description: 'Learn about general education requirements',
-    link: '#',
+    title: 'Cal-GETC Requirements',
+    description: 'Official Cal-GETC general education transfer curriculum',
+    link: 'https://admission.universityofcalifornia.edu/admission-requirements/transfer-requirements/preparing-to-transfer/general-education-igetc/cal-getc/',
     color: 'bg-red-100 text-red-600',
   },
   {
@@ -60,6 +60,8 @@ export function Resources() {
             <a
               key={index}
               href={resource.link}
+              target="_blank"
+              rel="noopener noreferrer"
               className="bg-white border border-gray-200 rounded-xl p-6 hover:shadow-lg transition-shadow group"
             >
               <div className={`w-12 h-12 rounded-lg ${resource.color} flex items-center justify-center mb-4`}>
