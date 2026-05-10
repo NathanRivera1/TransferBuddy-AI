@@ -40,7 +40,7 @@ const RESOURCES = [
     icon: Calendar,
     title: 'Transfer Timeline',
     description: 'Important deadlines and milestones',
-    link: '#',
+    link: 'https://admission.universityofcalifornia.edu/how-to-apply/applying-as-a-transfer/dates-and-deadlines.html',
     color: 'bg-indigo-100 text-indigo-600',
   },
 ];
