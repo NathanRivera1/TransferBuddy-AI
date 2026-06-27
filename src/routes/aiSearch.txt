@@ -1,0 +1,40 @@
+import { Router, Request, Response } from "express";
+import rateLimit from "express-rate-limit";
+import { aiService } from "../services/aiService.js";
+
+const router = Router();
+
+// 20 requests per minute per IP. Adjust per Gemini quota when going to prod.
+const groundedLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 20,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  message: { error: "Too many requests. Please wait a minute and try again." },
+});
+
+// POST /api/ai-search/grounded
+// Public endpoint: Gemini answer grounded with live Google Search.
+// API key stays server-side (process.env.GEMINI_API_KEY) — never shipped to the React bundle.
+router.post("/grounded", groundedLimiter, async (req: Request, res: Response) => {
+  const { query, userProfile } = req.body ?? {};
+
+  if (!query || typeof query !== "string") {
+    res.status(400).json({ error: "query (string) is required" });
+    return;
+  }
+  if (query.length > 4000) {
+    res.status(400).json({ error: "query exceeds 4000 character limit" });
+    return;
+  }
+
+  try {
+    const result = await aiService.generateGroundedResponse(query, userProfile);
+    res.json(result);
+  } catch (error) {
+    console.error("Grounded AI Error:", error);
+    res.status(500).json({ error: (error as Error).message });
+  }
+});
+
+export default router;
