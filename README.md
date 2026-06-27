@@ -1,6 +1,3 @@
-<<<<<<< HEAD
-# TransferBuddy-AI
-=======
 # TransferBuddy-AI (AI Transfer Assistant Website)
 
 An AI-driven platform designed to act as an intelligent transfer counselor, helping students navigate their academic transfer paths. This repository contains the complete frontend and backend implementation, built around Figma designs and powered by advanced AI models.
